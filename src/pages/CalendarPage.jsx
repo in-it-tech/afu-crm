@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { crm } from '../api/client.js';
+import { crm, request } from '../api/client.js';
 import { Empty, ErrorBox, Field, PageHeader } from '../components/ui.jsx';
 import TournamentMatches from './TournamentMatches.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
@@ -95,11 +95,7 @@ export default function CalendarPage() {
 function TopList() {
   const q = useQuery({
     queryKey: ['top-list'],
-    queryFn: async () => {
-      const r = await fetch('https://xdeg-kg7i-jjtu.f2.xano.io/api:DSaYr0P-/matches/top/list');
-      if (!r.ok) throw new Error('Не вдалося отримати топ-матчі');
-      return r.json();
-    },
+    queryFn: () => request('base', '/matches/top/list', { auth: false }),
   });
   const list = q.data || [];
   return (

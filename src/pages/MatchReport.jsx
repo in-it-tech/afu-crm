@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { crm } from '../api/client.js';
+import { API_BASE } from '../api/base.js';
 import { ErrorBox } from '../components/ui.jsx';
 import { kyivDateDashString, kyivTimeString } from '../utils/kyivTime.js';
 
@@ -16,8 +17,8 @@ import { kyivDateDashString, kyivTimeString } from '../utils/kyivTime.js';
  * розривом сторінки ті пункти, де є коментар або фото. Делегат має отримувати
  * той самий документ незалежно від того, звідки його надрукували.
  */
-const ЛОГО =
-  'https://xdeg-kg7i-jjtu.f2.xano.io/vault/oRBbf5J7/W9pxiKVExXZSd0E4RCoUr7PJFwA/9v58og../%D0%90%D0%A4%D0%A3_Vertical_Full_Txt_RGB.png';
+// Вертикальне лого з файлів сервера — через ту саму базу, що й решта запитів (шлюз пересилає /vault/ як є).
+const ЛОГО = `${API_BASE}/vault/oRBbf5J7/W9pxiKVExXZSd0E4RCoUr7PJFwA/9v58og../%D0%90%D0%A4%D0%A3_Vertical_Full_Txt_RGB.png`;
 
 export default function MatchReport({ match }) {
   const org = useQuery({ queryKey: ['organization', match.id], queryFn: () => crm.get(`/matches/${match.id}/organization`) });
