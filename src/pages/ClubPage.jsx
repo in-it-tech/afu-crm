@@ -718,6 +718,7 @@ function Staff({ club }) {
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState(false);
   const [closing, setClosing] = useState(null);
+  const [editing, setEditing] = useState(null);
   const staff = useQuery({ queryKey: ['staff', club.id, all], queryFn: () => crm.get(`/clubs/${club.id}/staff`, { all }) });
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['staff', club.id] });
@@ -762,6 +763,9 @@ function Staff({ club }) {
                 <td>{fmtDate(r.Date)}</td>
                 <td>{r.end_date ? fmtDate(r.end_date) : r.Relevance_of_the_record ? <span className="ok">працює</span> : '—'}</td>
                 <td className="row-actions">
+                  <button className="btn small" onClick={() => setEditing(r)}>
+                    Змінити
+                  </button>
                   {r.Relevance_of_the_record && (
                     <button className="btn small danger" onClick={() => setClosing(r)}>
                       Завершити
@@ -774,6 +778,7 @@ function Staff({ club }) {
         </table>
       )}
       {adding && <AddStaff club={club} onClose={() => setAdding(false)} onDone={invalidate} />}
+      {editing && <EditStaffRow row={editing} onClose={() => setEditing(null)} onDone={invalidate} />}
       {closing && (
         <CloseDialog
           title={`Завершити роботу: ${personName(closing._people)}`}
@@ -785,6 +790,58 @@ function Staff({ club }) {
         />
       )}
     </section>
+  );
+}
+
+// «Змінити» в рядку штабу: посада й дата початку в тому самому записі — історія лишається (замість «Завершити» + «Додати»)
+function EditStaffRow({ row, onClose, onDone }) {
+  const dicts = useQuery({ queryKey: ['dicts'], queryFn: () => crm.get('/positions') });
+  const { values, set } = useForm({ positions_id: row.positions_id ? String(row.positions_id) : '', Date: row.Date || '' });
+  const save = useMutation({
+    mutationFn: () => crm.patch(`/staff/${row.id}`, { positions_id: Number(values.positions_id), Date: values.Date }),
+    onSuccess: () => {
+      onDone();
+      onClose();
+    },
+  });
+  const staffPositions = (dicts.data?.positions || []).filter((p) => !p.Player_position);
+  return (
+    <Modal title={`Змінити: ${personName(row._people)}`} onClose={onClose}>
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <p className="muted">Змінюється цей самий запис: історія й заявки на минулі матчі лишаються. Закривати й додавати заново не треба.</p>
+        <div className="row2">
+          <Field label="Посада">
+            <select value={values.positions_id} onChange={set('positions_id')} required autoFocus>
+              <option value="">—</option>
+              {staffPositions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.Position}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Дата початку">
+            <input type="date" value={values.Date} onChange={set('Date')} max={row.end_date || undefined} required />
+          </Field>
+        </div>
+        {row.end_date && <p className="muted">Робота завершена {fmtDate(row.end_date)}: дата початку — не пізніше.</p>}
+        <ErrorBox error={save.error} />
+        <div className="form-actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Скасувати
+          </button>
+          <button className="btn primary" disabled={!values.positions_id || !values.Date || save.isPending}>
+            Зберегти
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
