@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { crm } from '../api/client.js';
-import { Empty, ErrorBox, Field, Modal, PageHeader, Tabs } from '../components/ui.jsx';
+import { Empty, ErrorBox, Field, Modal, PageHeader, Tabs, today } from '../components/ui.jsx';
+import { useЗакриттяПопереднього } from '../components/PrevStaffClose.jsx';
 import { kyivDateTimeString } from '../utils/kyivTime.js';
 import { СТАТУСИ, назваДії, підказкаНевдачі, порівняння } from '../utils/moderation.js';
 
@@ -116,13 +117,17 @@ function BatchList() {
 function BatchView({ id }) {
   const qc = useQueryClient();
   const [повернути, setПовернути] = useState(null);
+  // «Завершити попереднього» по рядках штабу (differences.md п. 25): що обрано в картці — те й піде з погодженням,
+  // і з «Погодити все» теж
+  const закриття = useRef({});
   const q = useQuery({ queryKey: ['moderation-batch', id], queryFn: () => crm.get(`/moderation/batches/${id}`) });
   const оновити = () => {
     qc.invalidateQueries({ queryKey: ['moderation-batch', id] });
     qc.invalidateQueries({ queryKey: ['moderation-batches'] });
     qc.invalidateQueries({ queryKey: ['moderation-count'] });
+    qc.invalidateQueries({ queryKey: ['staff'] });
   };
-  const approve = useMutation({ mutationFn: (rid) => crm.post(`/moderation/requests/${rid}/approve`), onSettled: оновити });
+  const approve = useMutation({ mutationFn: (rid) => crm.post(`/moderation/requests/${rid}/approve`, закриття.current[rid] || {}), onSettled: оновити });
   // «Погодити все» — по черзі за id (як подано): кожен рядок — своє застосування зі своїм CAS;
   // рядки нової особи після першого підуть у додаткові турніри. Один не пройшов — решта йдуть далі.
   const approveAll = useMutation({
@@ -130,7 +135,7 @@ function BatchView({ id }) {
       const ids = (q.data?.rows || []).filter((r) => r.decidable).map((r) => r.id).sort((a, b) => a - b);
       for (const rid of ids) {
         try {
-          await crm.post(`/moderation/requests/${rid}/approve`);
+          await crm.post(`/moderation/requests/${rid}/approve`, закриття.current[rid] || {});
         } catch (e) {
           // «Заявка вже змінилась» — хтось вирішив раніше; інше покаже картка рядка після оновлення
           if (!/змінилась/.test(e.message || '')) throw e;
@@ -164,16 +169,42 @@ function BatchView({ id }) {
       <ErrorBox error={q.error || approve.error || approveAll.error} />
       {д?.batch.club_comment && <div className="draft-status draft">Коментар клубу: {д.batch.club_comment}</div>}
       {(д?.rows || []).map((r) => (
-        <RowCard key={r.id} r={r} labels={д.labels} зайнято={зайнято} onApprove={() => approve.mutate(r.id)} onReject={() => setПовернути(r)} />
+        <RowCard
+          key={r.id}
+          r={r}
+          labels={д.labels}
+          зайнято={зайнято}
+          onApprove={() => approve.mutate(r.id)}
+          onReject={() => setПовернути(r)}
+          onЗакриття={(тіло) => {
+            закриття.current[r.id] = тіло;
+          }}
+        />
       ))}
       {повернути && <RejectDialog row={повернути} onClose={() => setПовернути(null)} onDone={оновити} />}
     </div>
   );
 }
 
-function RowCard({ r, labels, зайнято, onApprove, onReject }) {
+function RowCard({ r, labels, зайнято, onApprove, onReject, onЗакриття }) {
   const с = СТАТУСИ[r.status] || { текст: r.status, тон: 'muted' };
   const поля = порівняння(r, labels);
+  // Запит штабу на посаду, де вже хтось чинний: та сама пропозиція, що в «Додати в штаб» (differences.md п. 25).
+  // Новий запис штабу при погодженні отримує дату початку «сьогодні»; зміна посади лишає дату самого запису.
+  const штабний = r.decidable && r.entity === 'staff_row' && (r.action === 'create' || r.action === 'update');
+  const dicts = useQuery({ queryKey: ['dicts'], queryFn: () => crm.get('/positions'), enabled: штабний });
+  const закриття = useЗакриттяПопереднього({
+    clubId: штабний ? r.teaminfo_id : null,
+    positions: dicts.data?.positions,
+    positions_id: r.after?.positions_id,
+    people_id: r.people_id ?? null,
+    крімId: r.action === 'update' ? r.entity_id : undefined,
+    date: r.action === 'create' ? today() : undefined,
+  });
+  const тілоJSON = JSON.stringify(закриття.тіло);
+  useEffect(() => {
+    onЗакриття?.(JSON.parse(тілоJSON));
+  }, [тілоJSON, onЗакриття]);
   return (
     <section className="card-form moderation-row">
       <div className="section-bar">
@@ -229,13 +260,14 @@ function RowCard({ r, labels, зайнято, onApprove, onReject }) {
       )}
       {r.apply_error && <div className="error-box">{r.apply_error}</div>}
       {r.apply_error && підказкаНевдачі(r) && <div className="muted small-text">{підказкаНевдачі(r)}</div>}
+      {штабний && закриття.ui}
       {r.decidable && (
         <div className="form-actions">
           <span className="spacer" />
           <button className="btn danger ghost" onClick={onReject} disabled={зайнято}>
             Повернути
           </button>
-          <button className="btn primary" onClick={onApprove} disabled={зайнято}>
+          <button className="btn primary" onClick={onApprove} disabled={зайнято || закриття.неготово}>
             Погодити
           </button>
         </div>

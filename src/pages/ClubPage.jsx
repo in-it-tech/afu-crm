@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { crm } from '../api/client.js';
 import { Empty, ErrorBox, Field, Modal, PageHeader, Tabs, Toggle, dayBefore, fmtDate, personName, toInt, today, useForm } from '../components/ui.jsx';
 import { PersonForm, PersonPicker } from './PeoplePage.jsx';
+import { useЗакриттяПопереднього } from '../components/PrevStaffClose.jsx';
 import PhotoCropper from '../components/PhotoCropper.jsx';
 import { описСтиснення, стиснутиФото } from '../utils/compressImage.js';
 import { ПРО_КЛУБ_МАКС } from '../utils/clubDraft.js';
@@ -797,8 +798,17 @@ function Staff({ club }) {
 function EditStaffRow({ row, onClose, onDone }) {
   const dicts = useQuery({ queryKey: ['dicts'], queryFn: () => crm.get('/positions') });
   const { values, set } = useForm({ positions_id: row.positions_id ? String(row.positions_id) : '', Date: row.Date || '' });
+  // Чинний запис на одиночну посаду — запропонувати завершити попереднього (differences.md п. 25)
+  const закриття = useЗакриттяПопереднього({
+    clubId: row.Relevance_of_the_record ? row.teaminfo_id : null,
+    positions: dicts.data?.positions,
+    positions_id: values.positions_id,
+    people_id: row.people_id,
+    крімId: row.id,
+    date: values.Date,
+  });
   const save = useMutation({
-    mutationFn: () => crm.patch(`/staff/${row.id}`, { positions_id: Number(values.positions_id), Date: values.Date }),
+    mutationFn: () => crm.patch(`/staff/${row.id}`, { positions_id: Number(values.positions_id), Date: values.Date, ...закриття.тіло }),
     onSuccess: () => {
       onDone();
       onClose();
@@ -831,12 +841,13 @@ function EditStaffRow({ row, onClose, onDone }) {
           </Field>
         </div>
         {row.end_date && <p className="muted">Робота завершена {fmtDate(row.end_date)}: дата початку — не пізніше.</p>}
+        {закриття.ui}
         <ErrorBox error={save.error} />
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Скасувати
           </button>
-          <button className="btn primary" disabled={!values.positions_id || !values.Date || save.isPending}>
+          <button className="btn primary" disabled={!values.positions_id || !values.Date || закриття.неготово || save.isPending}>
             Зберегти
           </button>
         </div>
@@ -850,6 +861,14 @@ function AddStaff({ club, onClose, onDone }) {
   const [person, setPerson] = useState(null);
   const [creating, setCreating] = useState(false);
   const { values, set } = useForm({ positions_id: '', Date: today() });
+  // Одиночна посада зайнята — запропонувати завершити попереднього (differences.md п. 25)
+  const закриття = useЗакриттяПопереднього({
+    clubId: club.id,
+    positions: dicts.data?.positions,
+    positions_id: values.positions_id,
+    people_id: person?.id,
+    date: values.Date,
+  });
   const add = useMutation({
     mutationFn: () =>
       crm.post('/staff/add', {
@@ -858,6 +877,7 @@ function AddStaff({ club, onClose, onDone }) {
         positions_id: Number(values.positions_id),
         ...(club.leagues_id ? { leagues_id: club.leagues_id } : {}),
         Date: values.Date,
+        ...закриття.тіло,
       }),
     onSuccess: () => {
       onDone();
@@ -891,12 +911,13 @@ function AddStaff({ club, onClose, onDone }) {
             <input type="date" value={values.Date} onChange={set('Date')} required />
           </Field>
         </div>
+        {закриття.ui}
         <ErrorBox error={add.error} />
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Скасувати
           </button>
-          <button className="btn primary" disabled={!person || !values.positions_id || add.isPending}>
+          <button className="btn primary" disabled={!person || !values.positions_id || закриття.неготово || add.isPending}>
             Додати
           </button>
         </div>
