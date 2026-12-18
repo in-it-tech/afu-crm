@@ -6,6 +6,7 @@ import { Empty, ErrorBox, Field, Modal, PageHeader, Tabs, Toggle, useForm } from
 import TournamentMatches from './TournamentMatches.jsx';
 import TournamentBracket from './TournamentBracket.jsx';
 import TournamentZones from './TournamentZones.jsx';
+import PhotoCropper from '../components/PhotoCropper.jsx';
 
 const ЕТАПИ = { 1: 'Основна таблиця', 2: 'Плей-оф / сітка', 5: 'Матчі' };
 
@@ -30,7 +31,8 @@ export default function TournamentPage() {
   const season = seasons.data?.find((s) => s.id === t?.season_id);
   // Турнір збірної чи єврокубка: учасники — клуби АФУ і суперники, головний
   // турнір клубу не змінюється (сервер теж це тримає, #450)
-  const міжнародний = competitions.data?.find((c) => c.id === t?.league_id)?.type === 'міжнародне';
+  const змагання = competitions.data?.find((c) => c.id === t?.league_id);
+  const міжнародний = змагання?.type === 'міжнародне';
 
   return (
     <div className="page">
@@ -43,6 +45,7 @@ export default function TournamentPage() {
         title={t?.League || 'Турнір'}
         subtitle={t?.Official_name}
       />
+      {t && <SeasonLogo t={t} змагання={змагання} />}
       <Tabs
         value={tab}
         onChange={setTab}
@@ -60,6 +63,110 @@ export default function TournamentPage() {
       {tab === 'bracket' && <TournamentBracket tid={tid} participants={participants.data} />}
       {tab === 'zones' && <TournamentZones tid={tid} />}
     </div>
+  );
+}
+
+// Логотип сезону турніру (tournaments.logo): необовʼязковий; не задано — сайт показує логотип змагання
+function SeasonLogo({ t, змагання }) {
+  const qc = useQueryClient();
+  const [файл, setФайл] = useState(null);
+  const [прев, setПрев] = useState(null);
+  const [кадруємо, setКадруємо] = useState(false);
+  const [прибираємо, setПрибираємо] = useState(false);
+  const чинний = t.Logo?.url || null;
+  const загальний = змагання?.logo?.url || null;
+  const скинути = () => {
+    setФайл(null);
+    setПрев(null);
+  };
+  const оновити = () => qc.invalidateQueries({ queryKey: ['tournaments'] });
+  const зберегти = useMutation({
+    mutationFn: () => {
+      const form = new FormData();
+      form.append('image', файл);
+      return crm.upload(`/tournaments/${t.id}/logo`, form);
+    },
+    onSuccess: () => {
+      скинути();
+      оновити();
+    },
+  });
+  const прибрати = useMutation({
+    mutationFn: () => crm.del(`/tournaments/${t.id}/logo`),
+    onSuccess: () => {
+      setПрибираємо(false);
+      оновити();
+    },
+  });
+  const показ = прев || чинний || загальний;
+  return (
+    <section className="season-logo">
+      <Field
+        label="Логотип сезону"
+        hint={`Необовʼязково. Якщо не задано — показуємо логотип змагання${змагання ? ` «${змагання.name}»` : ''}. Зараз на сайті: ${
+          прев ? 'новий файл (ще не збережено)' : чинний ? 'логотип сезону' : загальний ? 'логотип змагання' : 'без логотипа'
+        }`}
+      >
+        <div className="club-cell">
+          {показ ? <img src={показ} alt="" className={`img-logo small${!прев && !чинний ? ' muted' : ''}`} /> : <span className="img-logo small logo-empty" />}
+          <input
+            type="file"
+            accept="image/*"
+            aria-label="Файл логотипа сезону"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null;
+              setФайл(f);
+              setПрев(f ? URL.createObjectURL(f) : null);
+            }}
+          />
+          {файл && (
+            <>
+              <button type="button" className="btn small" onClick={() => setКадруємо(true)}>
+                Кадрувати
+              </button>
+              <button type="button" className="btn small primary" disabled={зберегти.isPending} onClick={() => зберегти.mutate()}>
+                {чинний ? 'Замінити' : 'Завантажити'}
+              </button>
+              <button type="button" className="btn small" onClick={скинути}>
+                Скасувати
+              </button>
+            </>
+          )}
+          {!файл && чинний && (
+            <button type="button" className="btn small danger" onClick={() => setПрибираємо(true)}>
+              Прибрати
+            </button>
+          )}
+        </div>
+      </Field>
+      <ErrorBox error={зберегти.error || прибрати.error} />
+      {кадруємо && (
+        <PhotoCropper
+          file={файл}
+          прозоро
+          size={256}
+          onClose={() => setКадруємо(false)}
+          onDone={(blob, urlПрев) => {
+            setФайл(new File([blob], 'logo.png', { type: 'image/png' }));
+            setПрев(urlПрев);
+            setКадруємо(false);
+          }}
+        />
+      )}
+      {прибираємо && (
+        <Modal title="Прибрати логотип сезону?" onClose={() => setПрибираємо(false)}>
+          <p>Сайт знову показуватиме логотип змагання{змагання ? ` «${змагання.name}»` : ''}.</p>
+          <div className="form-actions">
+            <button type="button" className="btn" onClick={() => setПрибираємо(false)}>
+              Скасувати
+            </button>
+            <button type="button" className="btn danger" disabled={прибрати.isPending} onClick={() => прибрати.mutate()}>
+              Прибрати
+            </button>
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }
 
