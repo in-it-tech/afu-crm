@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { деньПеред, хтоНаПосаді, пропозиціяЗакриття, тілоЗакриття } from './staffSingle.js';
 
 const посади = [
-  { id: 3, Position: 'Президент', single_staff: true },
+  { id: 3, Position: 'Президент', single_staff: false },
   { id: 4, Position: 'Головний тренер', single_staff: true },
   { id: 5, Position: 'Тренер', single_staff: false },
 ];
@@ -35,6 +35,17 @@ test('Тренер → Головний тренер (клуби 46/38): зак�
   assert.equal(п.дата, '2026-09-18');
   assert.deepEqual(тілоЗакриття(п, true, п.дата), { close_ids: [50], prev_end_date: '2026-09-18' });
   assert.deepEqual(тілоЗакриття(п, false, п.дата), {});
+});
+
+test('«Президент» не одиночний (виправлення 18.12): кілька чинних — лише попередження', () => {
+  const штабПрезиденти = [
+    { id: 60, people_id: 60, positions_id: 3, Relevance_of_the_record: true },
+    { id: 61, people_id: 61, positions_id: 3, Relevance_of_the_record: true },
+  ];
+  const п = пропозиціяЗакриття(посади, штабПрезиденти, { positions_id: 3, people_id: 62, date: '2026-12-21' });
+  assert.equal(п.одиночна, false);
+  assert.equal(п.інші.length, 2);
+  assert.deepEqual(тілоЗакриття(п, true, п.дата), {});
 });
 
 test('неодиночна посада — лише попередження, без закриття', () => {
